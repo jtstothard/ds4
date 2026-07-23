@@ -756,7 +756,7 @@ __global__ static void matmul_q8_0_f32_batch_wmma_4w_kernel(
             const ds4_q8_half16_t b0 = *(const ds4_q8_half16_t *)(xb);
             const ds4_q8_half16_t b1 = *(const ds4_q8_half16_t *)(xb + 16u);
             if (ntile == 0u) {
-#if defined(DS4_GFX906)
+#if defined(DS4_GFX906) || !defined(__gfx1151__)
                 // Scalar fallback for gfx906: lane = tid & 31, 8 elements per lane
                 // Lane layout: lane l owns tile[l/2][(l%2)*8 .. (l%2)*8+7]
                 // Compute acc0 += a0 * b0 + a1 * b1 using shuffles
@@ -800,7 +800,7 @@ __global__ static void matmul_q8_0_f32_batch_wmma_4w_kernel(
                 acc0 = __builtin_amdgcn_wmma_f32_16x16x16_f16_w32(a1, b1, acc0);
 #endif
             } else if (ntile == 1u) {
-#if defined(DS4_GFX906)
+#if defined(DS4_GFX906) || !defined(__gfx1151__)
                 {
                     const int l = static_cast<int>(lane);
                     const int j0 = (l & 1) * 8;
@@ -838,7 +838,7 @@ __global__ static void matmul_q8_0_f32_batch_wmma_4w_kernel(
                 acc1 = __builtin_amdgcn_wmma_f32_16x16x16_f16_w32(a1, b1, acc1);
 #endif
             } else if (ntile == 2u) {
-#if defined(DS4_GFX906)
+#if defined(DS4_GFX906) || !defined(__gfx1151__)
                 {
                     const int l = static_cast<int>(lane);
                     const int j0 = (l & 1) * 8;
@@ -876,7 +876,7 @@ __global__ static void matmul_q8_0_f32_batch_wmma_4w_kernel(
                 acc2 = __builtin_amdgcn_wmma_f32_16x16x16_f16_w32(a1, b1, acc2);
 #endif
             } else {
-#if defined(DS4_GFX906)
+#if defined(DS4_GFX906) || !defined(__gfx1151__)
                 {
                     const int l = static_cast<int>(lane);
                     const int j0 = (l & 1) * 8;
