@@ -4,7 +4,11 @@
 // ds4_rocm_moe_launch.cuh so host policy/glue can keep using these static kernels directly.
 
 #if defined(__HIP_PLATFORM_AMD__) || defined(__HIPCC__)
+#if defined(DS4_GFX906)
+#include "ds4_rocm_wmma_gfx906.cuh"
+#else
 #include <rocwmma/rocwmma.hpp>
+#endif
 #endif
 
 __device__ static float dev_f16_to_f32(uint16_t v) {

@@ -4,7 +4,11 @@
 // private/static while we gradually split the custom ROCm backend into modules.
 
 #if defined(__HIP_PLATFORM_AMD__) || defined(__HIPCC__)
+#if defined(DS4_GFX906)
+#include "ds4_rocm_wmma_gfx906.cuh"
+#else
 #include <rocwmma/rocwmma.hpp>
+#endif
 #endif
 
 __device__ __forceinline__ static int32_t load_i8x4_i32_aligned(const int8_t *p) {
@@ -752,17 +756,163 @@ __global__ static void matmul_q8_0_f32_batch_wmma_4w_kernel(
             const ds4_q8_half16_t b0 = *(const ds4_q8_half16_t *)(xb);
             const ds4_q8_half16_t b1 = *(const ds4_q8_half16_t *)(xb + 16u);
             if (ntile == 0u) {
+#if defined(DS4_GFX906)
+                // Scalar fallback for gfx906: lane = tid & 31, 8 elements per lane
+                // Lane layout: lane l owns tile[l/2][(l%2)*8 .. (l%2)*8+7]
+                // Compute acc0 += a0 * b0 + a1 * b1 using shuffles
+                {
+                    const int l = static_cast<int>(lane);
+                    const int j0 = (l & 1) * 8;
+                    // Gather full A row (16 values): 8 owned + 8 from peer lane
+                    float a_row[16];
+#pragma unroll
+                    for (int c = 0; c < 8; ++c) a_row[j0 + c] = static_cast<float>(a0[c]);
+                    const int peer = l ^ 1;
+#pragma unroll
+                    for (int c = 0; c < 8; ++c) a_row[(1 - (l & 1)) * 8 + c] = __shfl(static_cast<float>(a0[c]), peer, 32);
+                    // First WMMA: acc0 += a0 * b0
+#pragma unroll
+                    for (int k = 0; k < 16; ++k) {
+                        const float af = a_row[k];
+#pragma unroll
+                        for (int c = 0; c < 8; ++c) {
+                            const float bh = __shfl(static_cast<float>(b0[c]), (k << 1) | (l & 1), 32);
+                            acc0[c] = fmaf(af, bh, acc0[c]);
+                        }
+                    }
+                    // Second WMMA: acc0 += a1 * b1
+#pragma unroll
+                    for (int c = 0; c < 8; ++c) a_row[j0 + c] = static_cast<float>(a1[c]);
+#pragma unroll
+                    for (int c = 0; c < 8; ++c) a_row[(1 - (l & 1)) * 8 + c] = __shfl(static_cast<float>(a1[c]), peer, 32);
+#pragma unroll
+                    for (int k = 0; k < 16; ++k) {
+                        const float af = a_row[k];
+#pragma unroll
+                        for (int c = 0; c < 8; ++c) {
+                            const float bh = __shfl(static_cast<float>(b1[c]), (k << 1) | (l & 1), 32);
+                            acc0[c] = fmaf(af, bh, acc0[c]);
+                        }
+                    }
+                }
+#else
                 acc0 = __builtin_amdgcn_wmma_f32_16x16x16_f16_w32(a0, b0, acc0);
                 acc0 = __builtin_amdgcn_wmma_f32_16x16x16_f16_w32(a1, b1, acc0);
+#endif
             } else if (ntile == 1u) {
+#if defined(DS4_GFX906)
+                {
+                    const int l = static_cast<int>(lane);
+                    const int j0 = (l & 1) * 8;
+                    float a_row[16];
+#pragma unroll
+                    for (int c = 0; c < 8; ++c) a_row[j0 + c] = static_cast<float>(a0[c]);
+                    const int peer = l ^ 1;
+#pragma unroll
+                    for (int c = 0; c < 8; ++c) a_row[(1 - (l & 1)) * 8 + c] = __shfl(static_cast<float>(a0[c]), peer, 32);
+#pragma unroll
+                    for (int k = 0; k < 16; ++k) {
+                        const float af = a_row[k];
+#pragma unroll
+                        for (int c = 0; c < 8; ++c) {
+                            const float bh = __shfl(static_cast<float>(b0[c]), (k << 1) | (l & 1), 32);
+                            acc1[c] = fmaf(af, bh, acc1[c]);
+                        }
+                    }
+#pragma unroll
+                    for (int c = 0; c < 8; ++c) a_row[j0 + c] = static_cast<float>(a1[c]);
+#pragma unroll
+                    for (int c = 0; c < 8; ++c) a_row[(1 - (l & 1)) * 8 + c] = __shfl(static_cast<float>(a1[c]), peer, 32);
+#pragma unroll
+                    for (int k = 0; k < 16; ++k) {
+                        const float af = a_row[k];
+#pragma unroll
+                        for (int c = 0; c < 8; ++c) {
+                            const float bh = __shfl(static_cast<float>(b1[c]), (k << 1) | (l & 1), 32);
+                            acc1[c] = fmaf(af, bh, acc1[c]);
+                        }
+                    }
+                }
+#else
                 acc1 = __builtin_amdgcn_wmma_f32_16x16x16_f16_w32(a0, b0, acc1);
                 acc1 = __builtin_amdgcn_wmma_f32_16x16x16_f16_w32(a1, b1, acc1);
+#endif
             } else if (ntile == 2u) {
+#if defined(DS4_GFX906)
+                {
+                    const int l = static_cast<int>(lane);
+                    const int j0 = (l & 1) * 8;
+                    float a_row[16];
+#pragma unroll
+                    for (int c = 0; c < 8; ++c) a_row[j0 + c] = static_cast<float>(a0[c]);
+                    const int peer = l ^ 1;
+#pragma unroll
+                    for (int c = 0; c < 8; ++c) a_row[(1 - (l & 1)) * 8 + c] = __shfl(static_cast<float>(a0[c]), peer, 32);
+#pragma unroll
+                    for (int k = 0; k < 16; ++k) {
+                        const float af = a_row[k];
+#pragma unroll
+                        for (int c = 0; c < 8; ++c) {
+                            const float bh = __shfl(static_cast<float>(b0[c]), (k << 1) | (l & 1), 32);
+                            acc2[c] = fmaf(af, bh, acc2[c]);
+                        }
+                    }
+#pragma unroll
+                    for (int c = 0; c < 8; ++c) a_row[j0 + c] = static_cast<float>(a1[c]);
+#pragma unroll
+                    for (int c = 0; c < 8; ++c) a_row[(1 - (l & 1)) * 8 + c] = __shfl(static_cast<float>(a1[c]), peer, 32);
+#pragma unroll
+                    for (int k = 0; k < 16; ++k) {
+                        const float af = a_row[k];
+#pragma unroll
+                        for (int c = 0; c < 8; ++c) {
+                            const float bh = __shfl(static_cast<float>(b1[c]), (k << 1) | (l & 1), 32);
+                            acc2[c] = fmaf(af, bh, acc2[c]);
+                        }
+                    }
+                }
+#else
                 acc2 = __builtin_amdgcn_wmma_f32_16x16x16_f16_w32(a0, b0, acc2);
                 acc2 = __builtin_amdgcn_wmma_f32_16x16x16_f16_w32(a1, b1, acc2);
+#endif
             } else {
+#if defined(DS4_GFX906)
+                {
+                    const int l = static_cast<int>(lane);
+                    const int j0 = (l & 1) * 8;
+                    float a_row[16];
+#pragma unroll
+                    for (int c = 0; c < 8; ++c) a_row[j0 + c] = static_cast<float>(a0[c]);
+                    const int peer = l ^ 1;
+#pragma unroll
+                    for (int c = 0; c < 8; ++c) a_row[(1 - (l & 1)) * 8 + c] = __shfl(static_cast<float>(a0[c]), peer, 32);
+#pragma unroll
+                    for (int k = 0; k < 16; ++k) {
+                        const float af = a_row[k];
+#pragma unroll
+                        for (int c = 0; c < 8; ++c) {
+                            const float bh = __shfl(static_cast<float>(b0[c]), (k << 1) | (l & 1), 32);
+                            acc3[c] = fmaf(af, bh, acc3[c]);
+                        }
+                    }
+#pragma unroll
+                    for (int c = 0; c < 8; ++c) a_row[j0 + c] = static_cast<float>(a1[c]);
+#pragma unroll
+                    for (int c = 0; c < 8; ++c) a_row[(1 - (l & 1)) * 8 + c] = __shfl(static_cast<float>(a1[c]), peer, 32);
+#pragma unroll
+                    for (int k = 0; k < 16; ++k) {
+                        const float af = a_row[k];
+#pragma unroll
+                        for (int c = 0; c < 8; ++c) {
+                            const float bh = __shfl(static_cast<float>(b1[c]), (k << 1) | (l & 1), 32);
+                            acc3[c] = fmaf(af, bh, acc3[c]);
+                        }
+                    }
+                }
+#else
                 acc3 = __builtin_amdgcn_wmma_f32_16x16x16_f16_w32(a0, b0, acc3);
                 acc3 = __builtin_amdgcn_wmma_f32_16x16x16_f16_w32(a1, b1, acc3);
+#endif
             }
         }
         __syncthreads();
