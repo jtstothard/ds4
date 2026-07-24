@@ -40,6 +40,12 @@ The port-scope ticket (03) resolved as open-ended. These tickets form the staged
 - [Two-card distributed GLM test](tickets/13-two-card-distributed-glm-test.md) — blocked by 12. Distributed layer routing viability.
 - [Final purchase decision](tickets/14-purchase-decision.md) — blocked by 10, 11, 12, 13. Go/no-go at 90% confidence.
 
+### Pre-execution tickets (parallel, de-risk the MI300X test)
+
+- [Publish t10 branch](tickets/15-publish-t10-branch.md) — push experimental branch + scripts to GitHub. No blockers.
+- [Audit remaining wave64 paths](tickets/16-audit-wave64-paths.md) — find GLM-specific wave32 intrinsics before runtime test. No blockers.
+- [CPU dry run](tickets/17-cpu-dry-run-vm.md) — validate scripts on disposable VM before spending cloud GPU budget. Blocked by 15.
+
 ### Earlier open tickets (may be superseded by execution tickets)
 
 - [Single-card GLM proof](tickets/04-single-card-glm-proof.md) — superseded by 12.
